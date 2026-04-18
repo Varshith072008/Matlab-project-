@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Pattern Lock</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0d1117;
+    --panel:    #161b22;
+    --border:   #30363d;
+    --muted:    #8b949e;
+    --text:     #e6edf3;
+    --green:    #3fb950;
+    --green-bg: #0d2a14;
+    --red:      #f85149;
+    --red-bg:   #2d0f0f;
+    --amber:    #d29922;
+    --blue:     #58a6ff;
+    --mono:     'Courier New', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2rem 1rem;
+  }
+
+  .app { width: 100%; max-width: 720px; }
+
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
+  .header h1 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 10px; }
+
+  .tabs { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 1.5rem; width: fit-content; }
+  .tab { background: transparent; border: none; color: var(--muted); font-family: var(--mono); font-size: 13px; padding: 8px 20px; cursor: pointer; transition: background 0.15s, color 0.15s; }
+  .tab + .tab { border-left: 1px solid var(--border); }
+  .tab.active { background: var(--panel); color: var(--text); }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  .section-label {
+    font-size: 11px; color: var(--blue); letter-spacing: 0.12em;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+
+  .knock-zone {
+    width: 100%; height: 90px;
+    border: 1.5px dashed var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; user-select: none;
+    font-size: 13px; color: var(--muted);
+    transition: border-color 0.1s, background 0.1s;
+    -webkit-tap-highlight-color: transparent;
+    margin-bottom: 12px;
+  }
+  .knock-zone:active, .knock-zone.flash {
+    border-color: var(--green);
+    background: var(--green-bg);
+    color: var(--green);
+  }
+
+  .knock-track {
+    min-height: 44px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+    margin-bottom: 14px;
+    font-size: 12px;
+  }
+  .k-dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--green); flex-shrink: 0;
+    animation: pop 0.12s ease-out;
+  }
+  .k-gap { color: var(--muted); font-size: 11px; }
+  @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+  .btn-row { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .btn {
+    font-family: var(--mono); font-size: 12px;
+    padding: 8px 18px; border-radius: 7px;
+    border: 1px solid var(--border);
+    background: transparent; color: var(--text);
+    cursor: pointer; transition: background 0.12s;
+  }
+  .btn:hover { background: var(--panel); }
+  .btn.primary { border-color: var(--green); color: var(--green); }
+  .btn.danger  { border-color: var(--red);   color: var(--red);   }
+
+  .meter-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  .meter-track { height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; margin-bottom: 14px; }
+  .meter-fill  { height: 100%; border-radius: 3px; width: 0%; transition: width 0.4s ease, background 0.3s; background: var(--green); }
+
+  .status-box {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 13px; color: var(--muted);
+  }
+  .s-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .s-dot.listening { background: var(--amber); animation: pulse 1s infinite; }
+  .s-dot.ok  { background: var(--green); }
+  .s-dot.bad { background: var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .result-box {
+    border-radius: 10px; padding: 18px 20px; margin-top: 14px;
+    border: 1.5px solid; display: none;
+  }
+  .result-box.show { display: block; }
+  .result-box.granted { border-color: var(--green); background: var(--green-bg); }
+  .result-box.denied  { border-color: var(--red);   background: var(--red-bg);   }
+  .result-title { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  .result-box.granted .result-title { color: var(--green); }
+  .result-box.denied  .result-title { color: var(--red);   }
+  .result-detail { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+  .score-row { display: flex; gap: 12px; margin-top: 14px; }
+  .score-card { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .score-card .val { font-size: 20px; font-weight: 700; }
+  .score-card .lbl { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  .theory-section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-top: 12px; }
+  .theory-step { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .theory-step:last-child { border-bottom: none; }
+  .theory-num { color: var(--green); min-width: 22px; font-size: 12px; }
+  .theory-txt { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .theory-txt strong { color: var(--text); font-weight: 400; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .info-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .info-card .iv { font-size: 20px; color: var(--blue); font-weight: 700; }
+  .info-card .il { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  canvas#waveform { width: 100%; height: 56px; display: block; margin-bottom: 14px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); }
+
+  .enroll-badge { display: inline-block; background: var(--green-bg); color: var(--green); font-size: 11px; border-radius: 5px; padding: 2px 8px; border: 1px solid var(--green); margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <h1>Smart Pattern Lock <span>acoustic rhythm authentication</span></h1>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="setTab('enroll')">01 enroll</button>
+    <button class="tab" onclick="setTab('verify')">02 verify</button>
+    <button class="tab" onclick="setTab('theory')">03 theory</button>
+  </div>
+
+  <!-- ENROLL PANE -->
+  <div id="pane-enroll" class="pane active">
+    <p class="section-label">Step 1 — record your secret knock pattern</p>
+    <div class="knock-zone" id="ez" onmousedown="eKnock()" ontouchstart="eKnock(event)">tap / click here to knock</div>
+    <div class="knock-track" id="e-track"><span style="color:var(--muted);font-size:12px;">knocks will appear here</span></div>
+    <div class="btn-row">
+      <button class="btn primary" onclick="saveEnroll()">save pattern</button>
+      <button class="btn danger"  onclick="clearEnroll()">clear</button>
+    </div>
+    <div class="meter-row"><span>pattern length</span><span id="e-count">0 knocks</span></div>
+    <div class="meter-track"><div class="meter-fill" id="e-meter"></div></div>
+    <div class="status-box" id="e-status">
+      <div class="s-dot" id="e-dot"></div>
+      <span id="e-msg">tap the zone to start knocking your rhythm</span>
+    </div>
+  </div>
+
+  <!-- VERIFY PANE -->
+  <div id="pane-verify" class="pane">
+    <p class="section-label">Step 2 — reproduce your knock to authenticate</p>
+    <div class="knock-zone" id="vz" onmousedown="vKnock()" ontouchstart="vKnock(event)">tap / click here to knock</div>
+    <canvas id="waveform"></canvas>
+    <div class="knock-track" id="v-track"><span style="color:var(--muted);font-size:12px;">knocks will appear here</span></div>
+    <div class="btn-row">
+      <button class="btn primary" onclick="doVerify()">authenticate</button>
+      <button class="btn danger"  onclick="clearVerify()">retry</button>
+    </div>
+    <div class="meter-row"><span>similarity score</span><span id="v-pct">—</span></div>
+    <div class="meter-track"><div class="meter-fill" id="v-meter"></div></div>
+
+    <div class="result-box" id="result-box">
+      <div class="result-title" id="result-title">—</div>
+      <div class="result-detail" id="result-detail"></div>
+    </div>
+
+    <div class="score-row" id="score-row" style="display:none;">
+      <div class="score-card">
+        <div class="val" id="sc-enrolled">—</div>
+        <div class="lbl">enrolled knocks</div>
+      </div>
+      <div class="score-card">
+        <div class="val" id="sc-attempt">—</div>
+        <div class="lbl">attempt knocks</div>
+      </div>
+      <div class="score-card">
+        <div class="val" id="sc-sim">—</div>
+        <div class="lbl">similarity</div>
+      </div>
+    </div>
+
+    <div class="status-box" style="margin-top:14px;" id="v-status">
+      <div class="s-dot" id="v-dot"></div>
+      <span id="v-msg">knock your pattern, then press authenticate</span>
+    </div>
+  </div>
+
+  <!-- THEORY PANE -->
+  <div id="pane-theory" class="pane">
+    <p class="section-label">how it works</p>
+    <div class="info-grid">
+      <div class="info-card"><div class="iv">ΔT</div><div class="il">inter-knock intervals (IOI)</div></div>
+      <div class="info-card"><div class="iv">DTW</div><div class="il">dynamic time warping matcher</div></div>
+      <div class="info-card"><div class="iv">±40ms</div><div class="il">human jitter tolerance</div></div>
+      <div class="info-card"><div class="iv">80%</div><div class="il">minimum similarity threshold</div></div>
+    </div>
+    <div class="theory-section" style="margin-top:16px;">
+      <div class="theory-step"><span class="theory-num">①</span><span class="theory-txt"><strong>Capture</strong> — record timestamps of each click/tap in milliseconds.</span></div>
+      <div class="theory-step"><span class="theory-num">②</span><span class="theory-txt"><strong>IOI vector</strong> — compute gaps between consecutive knocks: [Δt₁, Δt₂, … Δtₙ].</span></div>
+      <div class="theory-step"><span class="theory-num">③</span><span class="theory-txt"><strong>Count check</strong> — if enroll has N knocks and attempt has ≠ N knocks, deny immediately.</span></div>
+      <div class="theory-step"><span class="theory-num">④</span><span class="theory-txt"><strong>Normalize</strong> — divide each Δt by total duration → tempo invariant pattern.</span></div>
+      <div class="theory-step"><span class="theory-num">⑤</span><span class="theory-txt"><strong>DTW distance</strong> — elastic matching of the two normalized IOI vectors.</span></div>
+      <div class="theory-step"><span class="theory-num">⑥</span><span class="theory-txt"><strong>Decision</strong> — similarity ≥ 80% → ACCESS GRANTED, else ACCESS DENIED.</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let eKnocks = [], vKnocks = [], lastT = 0, eTimeout, vTimeout;
+let enrolledTemplate = null;
+
+function setTab(t) {
+  ['enroll','verify','theory'].forEach(p => {
+    document.getElementById('pane-'+p).classList.toggle('active', p===t);
+  });
+  document.querySelectorAll('.tab').forEach((b,i) => {
+    b.classList.toggle('active', ['enroll','verify','theory'][i]===t);
+  });
+  if(t==='verify') drawWave([]);
+}
+
+function flash(id) {
+  const z = document.getElementById(id);
+  z.classList.add('flash');
+  setTimeout(() => z.classList.remove('flash'), 120);
+}
+
+function renderDots(cid, arr) {
+  const c = document.getElementById(cid);
+  if(!arr.length) { c.innerHTML='<span style="color:var(--muted);font-size:12px;">knocks will appear here</span>'; return; }
+  let h = '<div class="k-dot"></div>';
+  arr.forEach(dt => {
+    const w = Math.min(Math.round(dt/18), 70);
+    h += `<span class="k-gap" style="min-width:${w}px;text-align:center;">${dt}ms</span><div class="k-dot"></div>`;
+  });
+  c.innerHTML = h;
+}
+
+function eKnock(e) {
+  if(e) e.preventDefault();
+  const now = Date.now();
+  if(lastT > 0) eKnocks.push(now - lastT);
+  lastT = now;
+  flash('ez');
+  renderDots('e-track', eKnocks);
+  const n = eKnocks.length + 1;
+  document.getElementById('e-count').textContent = n + ' knock' + (n!==1?'s':'');
+  document.getElementById('e-meter').style.width = Math.min((n/8)*100,100)+'%';
+  setS('e','listening', `recording… ${n} knock${n!==1?'s':''} captured`);
+  clearTimeout(eTimeout);
+  eTimeout = setTimeout(() => { lastT = 0; }, 2500);
+}
+
+function saveEnroll() {
+  if(eKnocks.length < 2) { setS('e','bad','need at least 3 knocks to save'); return; }
+  enrolledTemplate = [...eKnocks];
+  setS('e','ok',`pattern saved — ${enrolledTemplate.length+1} knocks enrolled. go to verify tab.`);
+  document.getElementById('e-meter').style.width='100%';
+  document.getElementById('e-meter').style.background='var(--green)';
+}
+
+function clearEnroll() {
+  eKnocks=[]; lastT=0; enrolledTemplate=null;
+  renderDots('e-track',[]);
+  document.getElementById('e-count').textContent='0 knocks';
+  document.getElementById('e-meter').style.width='0%';
+  document.getElementById('e-meter').style.background='var(--green)';
+  setS('e','idle','tap the zone to start knocking your rhythm');
+}
+
+function vKnock(e) {
+  if(e) e.preventDefault();
+  const now = Date.now();
+  if(lastT > 0) vKnocks.push(now - lastT);
+  lastT = now;
+  flash('vz');
+  renderDots('v-track', vKnocks);
+  drawWave(vKnocks);
+  setS('v','listening',`recording… ${vKnocks.length+1} knock${vKnocks.length!==1?'s':''} captured`);
+  clearTimeout(vTimeout);
+  vTimeout = setTimeout(() => { lastT = 0; }, 2500);
+}
+
+function doVerify() {
+  const rb = document.getElementById('result-box');
+  const sr = document.getElementById('score-row');
+  rb.className = 'result-box';
+  sr.style.display = 'none';
+
+  if(!enrolledTemplate) {
+    setS('v','bad','no pattern enrolled yet — go to enroll tab first');
+    return;
+  }
+  if(!vKnocks.length) {
+    setS('v','bad','no knocks detected — tap the zone first');
+    return;
+  }
+
+  const eN = enrolledTemplate.length + 1;
+  const vN = vKnocks.length + 1;
+
+  if(eN !== vN) {
+    const pct = 0;
+    document.getElementById('v-meter').style.width = '0%';
+    document.getElementById('v-meter').style.background = 'var(--red)';
+    document.getElementById('v-pct').textContent = '0%';
+    rb.classList.add('show','denied');
+    document.getElementById('result-title').textContent = 'ACCESS DENIED';
+    document.getElementById('result-detail').textContent =
+      `Knock count mismatch: enrolled ${eN} knock${eN!==1?'s':''}, attempted ${vN} knock${vN!==1?'s':''}. Pattern must have the exact same number of knocks.`;
+    setS('v','bad',`denied — count mismatch (enrolled: ${eN}, attempt: ${vN})`);
+    sr.style.display = 'flex';
+    document.getElementById('sc-enrolled').textContent = eN;
+    document.getElementById('sc-attempt').textContent = vN;
+    document.getElementById('sc-sim').textContent = '0%';
+    document.getElementById('sc-sim').style.color = 'var(--red)';
+    return;
+  }
+
+  const nt = normIOI(enrolledTemplate);
+  const na = normIOI(vKnocks);
+  const dist = dtw(nt, na);
+  const sim = Math.round(Math.max(0, 1 - dist) * 100);
+
+  document.getElementById('v-meter').style.width = sim+'%';
+  document.getElementById('v-pct').textContent = sim+'%';
+  const pass = sim >= 80;
+  document.getElementById('v-meter').style.background = pass ? 'var(--green)' : 'var(--red)';
+
+  rb.classList.add('show', pass ? 'granted' : 'denied');
+  document.getElementById('result-title').textContent = pass ? 'ACCESS GRANTED' : 'ACCESS DENIED';
+  document.getElementById('result-detail').textContent = pass
+    ? `Similarity score ${sim}% meets the 80% threshold. Rhythm pattern matched successfully.`
+    : `Similarity score ${sim}% is below the 80% threshold. The rhythm pattern did not match closely enough.`;
+
+  setS('v', pass ? 'ok' : 'bad',
+    pass ? `granted — ${sim}% similarity (threshold 80%)` : `denied — ${sim}% similarity (threshold 80%)`);
+
+  sr.style.display = 'flex';
+  document.getElementById('sc-enrolled').textContent = eN;
+  document.getElementById('sc-attempt').textContent = vN;
+  document.getElementById('sc-sim').textContent = sim+'%';
+  document.getElementById('sc-sim').style.color = pass ? 'var(--green)' : 'var(--red)';
+}
+
+function clearVerify() {
+  vKnocks=[]; lastT=0;
+  renderDots('v-track',[]);
+  drawWave([]);
+  document.getElementById('v-meter').style.width='0%';
+  document.getElementById('v-meter').style.background='var(--green)';
+  document.getElementById('v-pct').textContent='—';
+  document.getElementById('result-box').className='result-box';
+  document.getElementById('score-row').style.display='none';
+  setS('v','idle','knock your pattern, then press authenticate');
+}
+
+function normIOI(arr) {
+  const s = arr.reduce((a,b)=>a+b,0);
+  return s===0 ? arr : arr.map(v=>v/s);
+}
+
+function dtw(a, b) {
+  const n=a.length, m=b.length;
+  const D=Array.from({length:n+1},()=>Array(m+1).fill(Infinity));
+  D[0][0]=0;
+  for(let i=1;i<=n;i++) for(let j=1;j<=m;j++) {
+    const c=Math.abs(a[i-1]-b[j-1]);
+    D[i][j]=c+Math.min(D[i-1][j],D[i][j-1],D[i-1][j-1]);
+  }
+  return D[n][m]/Math.max(n,m);
+}
+
+function setS(p, state, msg) {
+  const dot = document.getElementById(p+'-dot');
+  dot.className='s-dot'+(state==='listening'?' listening':state==='ok'?' ok':state==='bad'?' bad':'');
+  document.getElementById(p+'-msg').textContent=msg;
+}
+
+function drawWave(intervals) {
+  const canvas=document.getElementById('waveform');
+  if(!canvas) return;
+  const dpr=window.devicePixelRatio||1;
+  canvas.width=canvas.offsetWidth*dpr;
+  canvas.height=canvas.offsetHeight*dpr;
+  const ctx=canvas.getContext('2d');
+  ctx.scale(dpr,dpr);
+  const W=canvas.offsetWidth, H=canvas.offsetHeight;
+  ctx.clearRect(0,0,W,H);
+  if(!intervals.length) {
+    ctx.strokeStyle='#30363d'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2); ctx.stroke();
+    return;
+  }
+  const total=intervals.reduce((a,b)=>a+b,0);
+  ctx.strokeStyle='#3fb950'; ctx.lineWidth=1.5; ctx.beginPath();
+  let x=10; ctx.moveTo(0,H/2);
+  intervals.forEach(dt => {
+    const gap=(dt/total)*(W-20);
+    ctx.lineTo(x,H/2);
+    ctx.lineTo(x+2,H*0.15);
+    ctx.lineTo(x+5,H*0.85);
+    ctx.lineTo(x+7,H/2);
+    x+=gap;
+  });
+  ctx.lineTo(W,H/2); ctx.stroke();
+}
+
+drawWave([]);
+</script>
+</body>
+</html>
